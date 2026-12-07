@@ -14,5 +14,6 @@ To update it later with `brew upgrade`, the cask stays trusted.
 Burrow is not notarized by Apple yet, so macOS blocks it the first time it opens.
 Open it once, then choose **Open Anyway** in **System Settings > Privacy & Security**.
 
-`Casks/burrow.rb` is updated by Burrow's release workflow. Don't edit it by hand:
+`Casks/burrow.rb` is rendered by the [update-cask](.github/workflows/update-cask.yml) workflow,
+which checks Burrow's latest release every six hours and can also be run by hand. Don't edit the cask:
 change [`deploy/mac/burrow.rb.in`](https://github.com/bunny-holes/burrow/blob/main/deploy/mac/burrow.rb.in) instead.

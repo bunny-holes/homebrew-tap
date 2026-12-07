@@ -1,0 +1,64 @@
+name: Update the Burrow cask
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Burrow version without the v, for example 1.28.0. Empty means the latest release."
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-cask
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Render Casks/burrow.rb from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          repo=bunny-holes/burrow
+          if [ -n "${VERSION:-}" ]; then
+            tag="v${VERSION#v}"
+          else
+            tag=$(gh release view -R "$repo" --json tagName --jq .tagName)
+          fi
+          version="${tag#v}"
+          dmg="burrow-${version}-macos-x86_64.dmg"
+
+          gh release download "$tag" -R "$repo" -p sums.txt -O sums.txt --clobber
+          sha256=$(awk -v f="$dmg" '$2 == f || $2 == "*" f { print $1 }' sums.txt)
+          if ! [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "sums.txt of $tag has no checksum for $dmg" >&2
+            exit 1
+          fi
+
+          curl -fsSL "https://raw.githubusercontent.com/$repo/$tag/deploy/mac/burrow.rb.in" -o burrow.rb.in
+          mkdir -p Casks
+          sed -e '1,/^cask /{' -e '/^#/d' -e '/^$/d' -e '}' \
+            -e "s/@VERSION@/${version}/g" -e "s/@SHA256@/${sha256}/g" burrow.rb.in > Casks/burrow.rb
+          rm -f sums.txt burrow.rb.in
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Commit
+        run: |
+          git add Casks/burrow.rb
+          if git diff --cached --quiet; then
+            echo "The cask is already at $VERSION."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "burrow $VERSION"
+          git push
