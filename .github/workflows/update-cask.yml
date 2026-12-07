@@ -38,19 +38,30 @@ jobs:
             fi
           fi
           version="${tag#v}"
-          dmg="burrow-${version}-macos-x86_64.dmg"
 
           gh release download "$tag" -R "$repo" -p sums.txt -O sums.txt --clobber
-          sha256=$(awk -v f="$dmg" '$2 == f || $2 == "*" f { print $1 }' sums.txt)
-          if ! [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "sums.txt of $tag has no checksum for $dmg" >&2
-            exit 1
-          fi
-
           curl -fsSL "https://raw.githubusercontent.com/$repo/$tag/deploy/mac/burrow.rb.in" -o burrow.rb.in
+
+          # Each @SHA256_<ARCH>@ placeholder gets the checksum of that architecture's DMG.
+          # Templates up to 1.28.0 have a single @SHA256@ for the x86_64 DMG.
+          subs=(-e "s/@VERSION@/${version}/g")
+          for placeholder in $(grep -o '@SHA256[A-Z0-9_]*@' burrow.rb.in | sort -u); do
+            case "$placeholder" in
+              @SHA256@ | @SHA256_X86_64@) arch=x86_64 ;;
+              @SHA256_ARM64@) arch=arm64 ;;
+              *) echo "burrow.rb.in has an unknown placeholder $placeholder" >&2; exit 1 ;;
+            esac
+            dmg="burrow-${version}-macos-${arch}.dmg"
+            sha256=$(awk -v f="$dmg" '$2 == f || $2 == "*" f { print $1 }' sums.txt)
+            if ! [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "sums.txt of $tag has no checksum for $dmg" >&2
+              exit 1
+            fi
+            subs+=(-e "s/${placeholder}/${sha256}/g")
+          done
+
           mkdir -p Casks
-          sed -e '1,/^cask /{' -e '/^#/d' -e '/^$/d' -e '}' \
-            -e "s/@VERSION@/${version}/g" -e "s/@SHA256@/${sha256}/g" burrow.rb.in > Casks/burrow.rb
+          sed -e '1,/^cask /{' -e '/^#/d' -e '/^$/d' -e '}' "${subs[@]}" burrow.rb.in > Casks/burrow.rb
           rm -f sums.txt burrow.rb.in
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
