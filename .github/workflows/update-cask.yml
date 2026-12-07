@@ -32,7 +32,10 @@ jobs:
           if [ -n "${VERSION:-}" ]; then
             tag="v${VERSION#v}"
           else
-            tag=$(gh release view -R "$repo" --json tagName --jq .tagName)
+            if ! tag=$(gh release view -R "$repo" --json tagName --jq .tagName 2>/dev/null); then
+              echo "::notice::$repo has no release yet."
+              exit 0
+            fi
           fi
           version="${tag#v}"
           dmg="burrow-${version}-macos-x86_64.dmg"
@@ -52,6 +55,7 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Commit
+        if: env.VERSION != ''
         run: |
           git add Casks/burrow.rb
           if git diff --cached --quiet; then
